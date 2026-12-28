@@ -19,3 +19,5 @@ results/
 *.elf
 *.exe
 *.bik
+*.rpg
+*.prg

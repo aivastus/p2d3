@@ -208,7 +208,7 @@ Use opaque handles for assets and validated draw packets. The kernel owns QPU bi
 
 - Keep the C++ game, portal traversal, material evaluation, AI and physics. Replace [platform services](https://github.com/id-Software/DOOM-3-BFG/blob/master/neo/sys/sys_public.h) with a versioned C ABI to Zig. Port [job lists](https://github.com/id-Software/DOOM-3-BFG/blob/master/neo/idlib/ParallelJobList.cpp), input, save games, sound voices and cinematics. Start with generic SIMD implementations, then validate NEON versions against scalar results. Remove Windows, desktop GL and x86-only dependencies from the target build. Use a separate [build.zig](https://github.com/aivastus/remo/blob/main/build.zig) step and keep retail assets external.
 - Reuse the frame-replay backend for real draws. Have each game build emit one matching frame trace in debug mode. Compare counts, transforms, animations, stencil phases, audio timing and game-state hashes with the Mac.
-- Extend [REMOXFS](https://github.com/aivastus/remo/blob/main/src/remoxfs.zig) beyond whole-file reads. The current catalog has 31 slots, sizes are 32-bit and [network staging](https://github.com/aivastus/remo/blob/main/src/net.zig) is limited to 16 MiB for file uploads. Use a small set of indexed archive shards, 64-bit logical offsets, bounds-checked `readAt`, independently verified chunks and resumable writes to a new generation. Publish only after verifying the complete index and all chunks. Preserve rollback and account for duplicate copies when planning capacity.
+- Use [REMOXFS v3](https://github.com/aivastus/remo/blob/main/docs/remoxfs3.md) for 64-bit offsets, verified record reads and resumable uploads. The earlier 31-slot catalog and 32-bit file sizes apply to the legacy v2 format. The installed RPG contains the local BFG tree and the captured mesh. Its index currently supports 4,096 members and 65,536 chunks. Account for snapshots and old versions when planning capacity. Space reclamation is still pending.
 - Preconvert assets on the Mac. Start with aligned 64–256 KiB independently compressed chunks, skipping LZ4 on incompressible data. Coalesce [multi-block reads](https://github.com/aivastus/remo/blob/main/src/emmc.zig), prefetch adjacent portal areas, pin a usable mip and current sound bank, and evict only after GPU fences. Stream into preallocated buffers. Inject slow reads, a corrupt chunk and a rapid door reversal. A cold read must never hold the display or audio lock.
 
 ## 5. Use NVIDIA FLIP for each rendering decision
@@ -273,13 +273,14 @@ Reserve **locked 60** for a test interval with one new world frame at every refr
 
 ### Reproduce the Underground view
 
-Follow the [capture, build and deployment instructions](../README.md#build-from-the-current-sources) with your own retail data. The [build script](../tools/build-pi.sh) runs Zig in the current REMOX checkout with `-Dcorridor=true` and passes the P2D3 root as `-Dp2d3`. REMOX imports [the renderer](../src/corridor.zig) and embeds `zig-out/corridor.bin` in the optional ARMv7 kernel at `zig-out/bfg/bin/kernel7.img`. Both output paths are relative to P2D3. Keep the kernel and derived data local.
+Follow the [capture, build and deployment instructions](../README.md#build-from-the-current-sources) with your own retail data. The [build script](../tools/build-pi.sh) runs Zig in the current REMOX checkout with `-Dcorridor=true` and passes the P2D3 root as `-Dp2d3`. REMOX imports [the renderer](../src/corridor.zig) into the signed disk service at `zig-out/bfg/bin/scenes.rms`. The [package builder](../tools/bfg/package.py) adds `zig-out/corridor.bin` to the local XZ-based RPG. Running `bin/doom3.prg` loads that member from REMOXFS v3. Keep retail and derived data local.
 
 | Change | What to run from P2D3 |
 | --- | --- |
-| Renderer or REMOX source | Run `tools/build-pi.sh` and hotload the new kernel. The local edits in both trees take effect together. |
-| Vertex color fit or subdivision | Rerun [the packer](../tools/bfg/pack-view.py) on the same trace and PNG, then rebuild and hotload. |
-| Camera or capture time | Capture a new trace and screenshot together, then repack, rebuild and hotload. |
+| Renderer only | Run `tools/build-pi.sh services`, install the signed `scenes` service and relaunch the scene. |
+| Resident code or service ABI | Run `tools/build-pi.sh`, hotload the kernel and install compatible services. |
+| Vertex color fit or subdivision | Rerun [the packer](../tools/bfg/pack-view.py) on the same trace and PNG, then rebuild and upload the RPG and PRG. |
+| Camera or capture time | Capture a new trace and screenshot together, then repack and upload the RPG and PRG. |
 
 The [Mac exporter](../tools/bfg/export.patch) recorded 7,905 opaque, unskinned main-view triangles from Mars City Underground with the elevator open. The packer clipped and subdivided them, resolved visibility at pixel centers and sorted the surviving 4,765 triangles back to front. The 228,720-byte mesh contains three 16-byte vertices per triangle. Core 1 projects those vertices. V3D bins the triangles and interpolates their colors. The `flashlight` mode varies vertex brightness with a moving cone in screen space. The prototype has no free camera, texture sampling, dynamic shadows or ARM game simulation.
 
